@@ -1,5 +1,4 @@
 use clap::CommandFactory;
-use clap_mangen;
 use clap_mangen::Man;
 use sway_scratch::Cli;
 
@@ -18,7 +17,7 @@ fn main() -> std::io::Result<()> {
         let subcommand_name = subcommand.get_name();
         let subcommand_name = format!("{name}-{subcommand_name}");
         let mut buffer: Vec<u8> = Default::default();
-        let man = Man::new(subcommand.clone().name(&subcommand_name));
+        let man = Man::new(subcommand.clone().name(subcommand_name.clone()));
         man.render(&mut buffer)?;
         std::fs::write(
             std::path::PathBuf::from(&out_dir).join(format!("{}{}", &subcommand_name, ".1")),

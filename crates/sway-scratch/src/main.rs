@@ -8,11 +8,7 @@ enum CriteriaField {
     Class,
 }
 
-async fn show(
-    criteria: &Criteria,
-    exec: &String,
-    resize: &Option<String>,
-) -> Result<(), Box<dyn Error>> {
+async fn show(criteria: &Criteria, exec: &str, resize: Option<&str>) -> Result<(), Box<dyn Error>> {
     // "target" is the scratch we want to show or hide
     let target_criteria_field: CriteriaField;
     let target_criteria_value: &String;
@@ -48,20 +44,14 @@ async fn show(
     let scratch_output = tree
         .nodes
         .iter()
-        .find(|node| match node.name {
-            Some(ref name) => name == "__i3",
-            _ => false,
-        })
+        .find(|node| node.name.as_deref() == Some("__i3"))
         .expect("scratch output not found");
 
     // scratch has its own special workspace node on its special output node
     let scratch_workspace = scratch_output
         .nodes
         .iter()
-        .find(|node| match node.name {
-            Some(ref name) => name == "__i3_scratch",
-            _ => false,
-        })
+        .find(|node| node.name.as_deref() == Some("__i3_scratch"))
         .expect("scratch workspace not found");
 
     // first, if a showing scratch on current output and it is not our target scratch, toggle it
@@ -120,18 +110,19 @@ async fn show(
             .map(|node| node.id)
             .collect();
 
-        commands_to_run.extend(nontarget_showing_scratch_ids.iter().map(|id| {
-            let mut nontarget_hide_cmd: Vec<String> = Vec::new();
-            nontarget_hide_cmd.push(format!("[con_id={id}] scratchpad show"));
-            nontarget_hide_cmd
-        }));
+        commands_to_run.extend(
+            nontarget_showing_scratch_ids
+                .iter()
+                .map(|id| vec![format!("[con_id={id}] scratchpad show")]),
+        );
     }
 
     // second, try to toggle our named scratch
 
-    let mut target_cmd: Vec<String> = Vec::new();
-    target_cmd.push(format!("[{target_criteria}]"));
-    target_cmd.push("scratchpad show".to_string());
+    let mut target_cmd = vec![
+        format!("[{target_criteria}]"),
+        "scratchpad show".to_string(),
+    ];
 
     // third, include resize/move if needed
     // if showing on focused, it will be hidden and the resize/move will fail
@@ -168,16 +159,13 @@ async fn show(
     }
 
     // otherwise we need to exec
-    match connection
+    connection
         .run_command(format!("exec {exec}"))
         .await?
         .into_iter()
         .next()
-        .unwrap()
-    {
-        Err(err) => Err(Box::new(err)),
-        _ => Ok(()),
-    }
+        .expect("no exec response")
+        .map_err(|e| Box::new(e) as Box<dyn Error>)
 }
 
 #[async_std::main]
@@ -189,6 +177,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
             criteria,
             exec,
             resize,
-        } => show(criteria, exec, resize).await,
+        } => show(criteria, exec, resize.as_deref()).await,
     }
 }
