@@ -168,7 +168,7 @@ async fn show(criteria: &Criteria, exec: &str, resize: Option<&str>) -> Result<(
         .map_err(|e| Box::new(e) as Box<dyn Error>)
 }
 
-#[async_std::main]
+#[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
     let cli = Cli::parse();
 
