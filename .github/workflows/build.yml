@@ -1,4 +1,4 @@
-name: Lint
+name: CI
 
 on:
   push:
@@ -22,10 +22,17 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
   test:
     runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest # for a current sway
+      options: --cap-add SYS_NICE # sway's file capabilities need it to start
     steps:
+      - name: install dependencies
+        run: pacman -Syu --noconfirm gcc git gtk3 python-gobject rofi rust sway ttf-dejavu xorg-xwayland
       - uses: actions/checkout@v7
       - name: test
         run: cargo test --workspace --locked
+        env:
+          REQUIRE_SWAY: 1
   build:
     runs-on: ubuntu-latest
     steps:

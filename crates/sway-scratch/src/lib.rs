@@ -36,3 +36,20 @@ pub struct Criteria {
     #[arg(long)]
     pub class: Option<String>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requires_exactly_one_criteria() {
+        let parses = |criteria: &[&str]| {
+            let args = ["sway-scratch", "show", "--exec", "foot"];
+            Cli::try_parse_from(args.iter().chain(criteria)).is_ok()
+        };
+        assert!(parses(&["--app-id", "a"]));
+        assert!(parses(&["--class", "a"]));
+        assert!(!parses(&[]));
+        assert!(!parses(&["--app-id", "a", "--class", "a"]));
+    }
+}

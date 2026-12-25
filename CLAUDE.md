@@ -18,9 +18,12 @@ cargo test names_match_exactly            # Single test
 mkdir -p man && DESTDIR=man cargo docs    # Man pages; alias from .cargo/config.toml, DESTDIR must exist
 ```
 
-CI runs all of these on stable except the install.
+CI runs all of these except the install, with the tests in an Arch container for a current sway.
 
-Unit tests cover the decision logic only. To check IPC behaviour, run the binary inside sway; `swaymsg -r -t get_tree` shows the tree the code parses. To avoid disturbing the live session, use a headless sway (`WLR_BACKENDS=headless WLR_RENDERER=pixman`, own `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY`/`DISPLAY` unset) and point **both** `I3SOCK` and `SWAYSOCK` at its socket: `swayipc` prefers `I3SOCK`, `swaymsg` uses `SWAYSOCK`. kitty doesn't open a window there; use a GTK client.
+- Unit tests (in `src/`) cover the decision logic.
+- `crates/sway-scratch/tests/sway.rs` runs the real binary against a private headless sway per test. It needs sway, Xwayland, rofi and python with GTK 3. Without sway the tests pass as skipped, unless `REQUIRE_SWAY` is set (CI sets it).
+
+To try something by hand without disturbing the live session, do what `Sway::start()` there does, and point **both** `I3SOCK` and `SWAYSOCK` at the headless socket: `swayipc` prefers `I3SOCK`, `swaymsg` uses `SWAYSOCK`. kitty doesn't open a window there. `swaymsg -r -t get_tree` shows the tree the code parses.
 
 ## Architecture
 

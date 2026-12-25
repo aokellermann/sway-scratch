@@ -293,6 +293,16 @@ mod tests {
     }
 
     #[test]
+    fn target_with_several_windows_toggles_them_together() {
+        let windows = || vec![window(100, "a"), window(101, "a")];
+        // 101 was used most recently, so it is shown last to end up with focus
+        let hidden = tree(&[101, 100], windows(), vec![], vec![], vec![]);
+        check(&hidden, "a", &[], Action::Show(vec![100, 101]));
+        let showing = tree(&[101, 100], vec![], vec![], windows(), vec![]);
+        check(&showing, "a", &[], Action::Hide(vec![101, 100]));
+    }
+
+    #[test]
     fn matches_class() {
         let xwayland = node(100, json!({"window_properties": {"class": "My App"}}));
         let tree = tree(&[100], vec![xwayland], vec![], vec![], vec![]);
