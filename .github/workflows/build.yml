@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   format:
     runs-on: ubuntu-latest
@@ -16,10 +19,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: clippy
-        run: cargo clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: test
+        run: cargo test --workspace --locked
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: build release
-        run: cargo build --release --verbose
+        run: cargo build --release --locked --verbose
+      - name: man pages
+        run: mkdir -p man && DESTDIR=man cargo docs
