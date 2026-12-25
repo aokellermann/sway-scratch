@@ -15,7 +15,7 @@ pub enum Commands {
         #[command(flatten)]
         criteria: Criteria,
 
-        /// the command to open the scratch initially
+        /// the command to open the scratch initially, run by sway through `sh -c`
         #[arg(long)]
         exec: String,
 
@@ -28,11 +28,28 @@ pub enum Commands {
 #[derive(Args)]
 #[group(required = true, multiple = false)]
 pub struct Criteria {
-    /// the Wayland app_id of the application
+    /// the Wayland app_id of the application (exact match)
     #[arg(long)]
     pub app_id: Option<String>,
 
-    /// the window_properties.class of the application (Xwayland)
+    /// the window_properties.class of the application (Xwayland, exact match)
     #[arg(long)]
     pub class: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requires_exactly_one_criteria() {
+        let parses = |criteria: &[&str]| {
+            let args = ["sway-scratch", "show", "--exec", "foot"];
+            Cli::try_parse_from(args.iter().chain(criteria)).is_ok()
+        };
+        assert!(parses(&["--app-id", "a"]));
+        assert!(parses(&["--class", "a"]));
+        assert!(!parses(&[]));
+        assert!(!parses(&["--app-id", "a", "--class", "a"]));
+    }
 }
