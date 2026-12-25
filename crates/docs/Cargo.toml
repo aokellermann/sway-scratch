@@ -1,13 +1,14 @@
 [package]
 name = "sway-scratch-docs"
-version = "0.2.1"
-authors = ["Antony Kellermann <antony@aokellermann.dev>"]
-edition = '2021'
-description = "Automatically starting named scratchpads for sway"
-readme = "README.md"
-homepage = "https://github.com/aokellermann/sway-scratch"
-repository = "https://github.com/aokellermann/sway-scratch"
-license = "MIT"
+description = "Man page generator for sway-scratch"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+readme.workspace = true
+repository.workspace = true
+license.workspace = true
+publish = false
 
 [dependencies]
 sway-scratch = { path = "../sway-scratch" }

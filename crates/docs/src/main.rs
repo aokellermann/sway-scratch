@@ -20,7 +20,7 @@ fn main() -> std::io::Result<()> {
         let man = Man::new(subcommand.clone().name(subcommand_name.clone()));
         man.render(&mut buffer)?;
         std::fs::write(
-            std::path::PathBuf::from(&out_dir).join(format!("{}{}", &subcommand_name, ".1")),
+            std::path::PathBuf::from(&out_dir).join(format!("{subcommand_name}.1")),
             buffer,
         )?;
     }

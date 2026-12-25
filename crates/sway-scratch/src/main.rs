@@ -1,179 +1,79 @@
+mod launch;
+mod plan;
+
 use clap::Parser;
+use plan::{plan, Action, Plan, Target};
 use std::error::Error;
+use std::process::ExitCode;
 use sway_scratch::*;
 use swayipc::Connection;
 
-enum CriteriaField {
-    AppId,
-    Class,
+fn make_plan(connection: &mut Connection, target: Target) -> Result<Plan, Box<dyn Error>> {
+    let tree = connection.get_tree()?;
+    // the tree has no focused node while e.g. a launcher holds the keyboard,
+    // but the workspace list always knows which workspace is current
+    let focused_workspace = connection
+        .get_workspaces()?
+        .into_iter()
+        .find(|workspace| workspace.focused)
+        .ok_or("focused workspace not found")?;
+    Ok(plan(&tree, focused_workspace.id, target)?)
 }
 
 fn show(criteria: &Criteria, exec: &str, resize: Option<&str>) -> Result<(), Box<dyn Error>> {
-    // "target" is the scratch we want to show or hide
-    let target_criteria_field: CriteriaField;
-    let target_criteria_value: &String;
-    let target_criteria = match criteria.app_id {
-        Some(ref app_id_value) => {
-            target_criteria_field = CriteriaField::AppId;
-            target_criteria_value = app_id_value;
-            format!("app_id={app_id_value}")
-        }
-        None => {
-            let class_value = criteria
-                .class
-                .as_ref()
-                .expect("--class must be specified if --app-id is not specified");
-            target_criteria_field = CriteriaField::Class;
-            target_criteria_value = class_value;
-            format!("class={class_value}")
-        }
+    let target = match (&criteria.app_id, &criteria.class) {
+        (Some(app_id), _) => Target::AppId(app_id),
+        (None, Some(class)) => Target::Class(class),
+        (None, None) => return Err("either --app-id or --class must be specified".into()),
     };
 
-    let mut connection = Connection::new()?;
-    let tree = connection.get_tree()?;
+    let mut connection =
+        Connection::new().map_err(|error| format!("could not connect to sway: {error}"))?;
+    let mut plan = make_plan(&mut connection, target)?;
 
-    // commands are semicolon separated
-    // each command can perform multiple tasks which are comma separated
-    // each task can only apply to one criteria specification
-    let mut commands_to_run: Vec<Vec<String>> = Vec::new();
-
-    // whether target is showing on focused workspace
-    let mut is_target_showing_on_focused = false;
-
-    // scratch has its own special output node
-    let scratch_output = tree
-        .nodes
-        .iter()
-        .find(|node| node.name.as_deref() == Some("__i3"))
-        .expect("scratch output not found");
-
-    // scratch has its own special workspace node on its special output node
-    let scratch_workspace = scratch_output
-        .nodes
-        .iter()
-        .find(|node| node.name.as_deref() == Some("__i3_scratch"))
-        .expect("scratch workspace not found");
-
-    // first, if a showing scratch on current output and it is not our target scratch, toggle it
-    // if any other scratches are on different output, we don't care and it can stay showing
-
-    // focus contains all showing and hidden scratch ids
-    let showing_scratch_ids: Vec<i64> = scratch_workspace
-        .focus
-        .iter()
-        .filter(|focus| {
-            !scratch_workspace
-                // floating contains all hidden scratches
-                .floating_nodes
-                .iter()
-                .any(|floating| floating.id == **focus)
-        })
-        .copied()
-        .collect();
-
-    // if any showing, we need to check which output they are on
-    if !showing_scratch_ids.is_empty() {
-        let focused_workspace = tree
-            .nodes
-            .iter()
-            .find_map(|output| {
-                output.nodes.iter().find(|workspace| {
-                    workspace.focused
-                        || workspace.nodes.iter().any(|node| node.focused)
-                        || workspace.floating_nodes.iter().any(|node| node.focused)
-                })
-            })
-            .expect("focused workspace not found");
-
-        let nontarget_showing_scratch_ids: Vec<i64> = focused_workspace
-            .floating_nodes
-            .iter()
-            .filter(|node| {
-                let is_scratch = showing_scratch_ids.contains(&node.id);
-                let is_target = match target_criteria_field {
-                    CriteriaField::AppId => node
-                        .app_id
-                        .as_ref()
-                        .is_some_and(|app_id| *app_id == *target_criteria_value),
-                    CriteriaField::Class => {
-                        node.window_properties.as_ref().is_some_and(|window_props| {
-                            window_props
-                                .class
-                                .as_ref()
-                                .is_some_and(|class| *class == *target_criteria_value)
-                        })
-                    }
-                };
-                is_target_showing_on_focused |= is_scratch && is_target;
-                is_scratch && !is_target
-            })
-            .map(|node| node.id)
-            .collect();
-
-        commands_to_run.extend(
-            nontarget_showing_scratch_ids
-                .iter()
-                .map(|id| vec![format!("[con_id={id}] scratchpad show")]),
-        );
-    }
-
-    // second, try to toggle our named scratch
-
-    let mut target_cmd = vec![
-        format!("[{target_criteria}]"),
-        "scratchpad show".to_string(),
-    ];
-
-    // third, include resize/move if needed
-    // if showing on focused, it will be hidden and the resize/move will fail
-    if !is_target_showing_on_focused {
-        if let Some(resize_arg) = resize {
-            target_cmd.push(format!("resize {resize_arg}"));
-            target_cmd.push("move position center".to_string());
+    // held until the window appears, so that pressing the key again doesn't start it twice
+    let mut launch_lock = None;
+    if plan.action == Action::Launch {
+        launch_lock = launch::lock(target)?;
+        if launch_lock.is_none() {
+            eprintln!("sway-scratch: already starting");
+            return Ok(());
+        }
+        // the window may have appeared just before we got the lock
+        plan = make_plan(&mut connection, target)?;
+        if plan.action != Action::Launch {
+            return Ok(());
         }
     }
 
-    commands_to_run.push(target_cmd);
-
-    let swaymsg = commands_to_run
-        .iter()
-        .map(|inner| inner.join(","))
-        .collect::<Vec<String>>()
-        .join(";");
-
-    let show_res = connection.run_command(swaymsg)?;
-
-    // if success, nothing else to do
-    if show_res.last().unwrap().is_ok() {
-        return Ok(());
-    }
-
-    // scratch might not be floating anymore
-    // if so, move it back to scratch workspace
-    let move_scratchpad_res =
-        connection.run_command(format!("[{target_criteria}] move scratchpad"))?;
-
-    if move_scratchpad_res.first().unwrap().is_ok() {
-        return Ok(());
-    }
-
-    // otherwise we need to exec
+    // every command is attempted even if an earlier one fails
     connection
-        .run_command(format!("exec {exec}"))?
+        .run_command(plan.to_command(exec, resize))?
         .into_iter()
-        .next()
-        .expect("no exec response")
-        .map_err(|e| Box::new(e) as Box<dyn Error>)
+        .collect::<Result<Vec<()>, _>>()?;
+
+    if launch_lock.is_some() {
+        launch::wait_for_window(&mut connection, target);
+    }
+    Ok(())
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
+fn main() -> ExitCode {
     let cli = Cli::parse();
 
-    match &cli.command {
+    let result = match &cli.command {
         Commands::Show {
             criteria,
             exec,
             resize,
         } => show(criteria, exec, resize.as_deref()),
+    };
+
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("sway-scratch: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
