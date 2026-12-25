@@ -53,11 +53,12 @@ mod tests {
     #[test]
     fn lock_is_exclusive_per_target() {
         let dir = std::env::temp_dir().join(format!("sway-scratch-test-{}", std::process::id()));
-        let first = lock_in(&dir, Target::AppId("a/b")).unwrap();
-        assert!(first.is_some());
+        let first = lock_in(&dir, Target::AppId("a/b")).unwrap().unwrap();
         assert!(lock_in(&dir, Target::AppId("a/b")).unwrap().is_none());
         assert!(lock_in(&dir, Target::Class("a/b")).unwrap().is_some());
-        drop(first);
+        // not just dropped, because a child process forked by another test at this moment
+        // would keep the lock alive until it execs
+        first.unlock().unwrap();
         assert!(lock_in(&dir, Target::AppId("a/b")).unwrap().is_some());
         std::fs::remove_dir_all(dir).unwrap();
     }
