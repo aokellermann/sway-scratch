@@ -9,41 +9,35 @@ sway-scratch is a Rust CLI tool that toggles named scratchpads in swaywm, starti
 ## Commands
 
 ```bash
-cargo build --release                     # Build release binary
+cargo build --release --locked            # Build release binary
 cargo install --path crates/sway-scratch  # Install locally
-cargo fmt --check                         # CI check
-cargo clippy --workspace                  # CI runs plain `cargo clippy`, which skips crates/docs (not in default-members)
+cargo fmt --check
+cargo clippy --workspace --all-targets --locked -- -D warnings  # --workspace because crates/docs isn't in default-members
+cargo test --workspace --locked
+cargo test names_match_exactly            # Single test
+mkdir -p man && DESTDIR=man cargo docs    # Man pages; alias from .cargo/config.toml, DESTDIR must exist
 ```
 
-There are no tests. Verify behaviour by running the binary inside a live sway session (it connects to `I3SOCK` if set, otherwise `SWAYSOCK`; override both to target a nested or headless sway, or commands hit the live session); `swaymsg -r -t get_tree` shows the tree the code parses:
+CI runs all of these on stable except the install.
 
-```bash
-cargo run -- show --app-id scratch_py --exec "kitty --class scratch_py -e python -q" --resize "set 90 ppt 90 ppt"
-```
-
-Man pages:
-
-```bash
-DESTDIR=docs cargo docs  # Alias from .cargo/config.toml; DESTDIR is required and must already exist
-./docs.sh                # Man pages plus HTML in docs/ (needs pandoc)
-```
+Unit tests cover the decision logic only. To check IPC behaviour, run the binary inside sway; `swaymsg -r -t get_tree` shows the tree the code parses. To avoid disturbing the live session, use a headless sway (`WLR_BACKENDS=headless WLR_RENDERER=pixman`, own `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY`/`DISPLAY` unset) and point **both** `I3SOCK` and `SWAYSOCK` at its socket: `swayipc` prefers `I3SOCK`, `swaymsg` uses `SWAYSOCK`. kitty doesn't open a window there; use a GTK client.
 
 ## Architecture
 
-- `crates/sway-scratch/src/lib.rs`: only the clap CLI definition. It is a library so that `crates/docs` can generate man pages from it; doc comments there become both `--help` and man page text. `Criteria` requires exactly one of `--app-id` (Wayland) or `--class` (Xwayland).
-- `crates/sway-scratch/src/main.rs`: all the logic, in `show()`.
-- `crates/docs/`: man page generator (clap_mangen). Its version is kept the same as the main crate's.
+- `crates/sway-scratch/src/lib.rs`: only the clap CLI definition. It is a library so that `crates/docs` (man page generator, not shipped) can use it; doc comments there become both `--help` and man page text.
+- `crates/sway-scratch/src/plan.rs`: pure logic. `plan()` turns a tree snapshot into a `Plan` (which scratches to hide, then hide/show/move to scratchpad/launch the target); `to_command()` turns that into one sway command string.
+- `crates/sway-scratch/src/launch.rs`: per-target file lock in `$XDG_RUNTIME_DIR/sway-scratch/`, held after `exec` until the window appears (10 s limit), so repeated key presses don't start the app twice.
+- `crates/sway-scratch/src/main.rs`: IPC and glue.
 
-`show()` reads the sway tree once, then tries these in order, stopping at the first success:
-
-1. One combined IPC command: hide every other scratch showing on the focused workspace, then `scratchpad show` the target. Only the last result is checked.
-2. `move scratchpad` on the target, for a window that is no longer floating.
-3. `exec` the `--exec` command.
+Version and package metadata are shared in the root `Cargo.toml` (`workspace.package`).
 
 Non-obvious points:
 
-- Sway has no direct "is showing" flag: a scratch is showing if its id is in the `focus` list of `__i3_scratch` (workspace on output `__i3`) but not in that workspace's `floating_nodes`.
+- A scratch is showing if its id is in the `focus` list of `__i3_scratch` (workspace on output `__i3`) but not in that workspace's `floating_nodes`.
+- The focused workspace comes from `get_workspaces`, not from a `focused` node in the tree: there is none while a launcher or other layer surface has the keyboard.
+- Windows are matched in Rust and addressed by `con_id`. Sway's own `[app_id=...]` criteria are unanchored regexes and need quoting.
 - Scratches showing on other outputs are deliberately left alone.
-- `--resize` and centering are added only when the target is about to be shown; they would fail on a scratch being hidden. They are not applied on the initial `exec`.
+- `--resize` applies only when showing an existing scratch, not when hiding (it would fail) or on the initial launch.
 - The tool never moves a newly started window to the scratchpad. The user's sway config must do that: `for_window [app_id=...] move scratchpad, scratchpad show`.
-- In sway commands, `;` separates commands (each with its own criteria) and `,` separates actions sharing one criteria.
+- Sway splits commands at unquoted `;` and `,`, also inside `exec`. Its parser differs from sh (backslashes escape inside single quotes, and `'\''` breaks it), hence `escape_exec()`.
+- Release builds use `panic = "abort"`, so a panic dumps core; return errors instead.
