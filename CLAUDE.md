@@ -15,7 +15,7 @@ cargo fmt --check                         # CI check
 cargo clippy --workspace                  # CI runs plain `cargo clippy`, which skips crates/docs (not in default-members)
 ```
 
-There are no tests. Verify behaviour by running the binary inside a live sway session (it needs `SWAYSOCK`); `swaymsg -r -t get_tree` shows the tree the code parses:
+There are no tests. Verify behaviour by running the binary inside a live sway session (it connects to `I3SOCK` if set, otherwise `SWAYSOCK`; override both to target a nested or headless sway, or commands hit the live session); `swaymsg -r -t get_tree` shows the tree the code parses:
 
 ```bash
 cargo run -- show --app-id scratch_py --exec "kitty --class scratch_py -e python -q" --resize "set 90 ppt 90 ppt"
