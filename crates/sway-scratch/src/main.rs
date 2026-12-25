@@ -1,14 +1,14 @@
 use clap::Parser;
 use std::error::Error;
 use sway_scratch::*;
-use swayipc_async::Connection;
+use swayipc::Connection;
 
 enum CriteriaField {
     AppId,
     Class,
 }
 
-async fn show(criteria: &Criteria, exec: &str, resize: Option<&str>) -> Result<(), Box<dyn Error>> {
+fn show(criteria: &Criteria, exec: &str, resize: Option<&str>) -> Result<(), Box<dyn Error>> {
     // "target" is the scratch we want to show or hide
     let target_criteria_field: CriteriaField;
     let target_criteria_value: &String;
@@ -29,8 +29,8 @@ async fn show(criteria: &Criteria, exec: &str, resize: Option<&str>) -> Result<(
         }
     };
 
-    let mut connection = Connection::new().await?;
-    let tree = connection.get_tree().await?;
+    let mut connection = Connection::new()?;
+    let tree = connection.get_tree()?;
 
     // commands are semicolon separated
     // each command can perform multiple tasks which are comma separated
@@ -141,7 +141,7 @@ async fn show(criteria: &Criteria, exec: &str, resize: Option<&str>) -> Result<(
         .collect::<Vec<String>>()
         .join(";");
 
-    let show_res = connection.run_command(swaymsg).await?;
+    let show_res = connection.run_command(swaymsg)?;
 
     // if success, nothing else to do
     if show_res.last().unwrap().is_ok() {
@@ -150,9 +150,8 @@ async fn show(criteria: &Criteria, exec: &str, resize: Option<&str>) -> Result<(
 
     // scratch might not be floating anymore
     // if so, move it back to scratch workspace
-    let move_scratchpad_res = connection
-        .run_command(format!("[{target_criteria}] move scratchpad"))
-        .await?;
+    let move_scratchpad_res =
+        connection.run_command(format!("[{target_criteria}] move scratchpad"))?;
 
     if move_scratchpad_res.first().unwrap().is_ok() {
         return Ok(());
@@ -160,16 +159,14 @@ async fn show(criteria: &Criteria, exec: &str, resize: Option<&str>) -> Result<(
 
     // otherwise we need to exec
     connection
-        .run_command(format!("exec {exec}"))
-        .await?
+        .run_command(format!("exec {exec}"))?
         .into_iter()
         .next()
         .expect("no exec response")
         .map_err(|e| Box::new(e) as Box<dyn Error>)
 }
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<(), Box<dyn Error>> {
+fn main() -> Result<(), Box<dyn Error>> {
     let cli = Cli::parse();
 
     match &cli.command {
@@ -177,6 +174,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
             criteria,
             exec,
             resize,
-        } => show(criteria, exec, resize.as_deref()).await,
+        } => show(criteria, exec, resize.as_deref()),
     }
 }

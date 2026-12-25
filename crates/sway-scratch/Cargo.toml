@@ -10,6 +10,5 @@ repository = "https://github.com/aokellermann/sway-scratch"
 license = "MIT"
 
 [dependencies]
-tokio = { version = "1", features = ["rt", "macros"] }
 clap = { version = "4.6.10", features = ["derive"] }
-swayipc-async = "3"
+swayipc = "4"
